@@ -1036,6 +1036,17 @@ test("MQTT listener does not report false getSeqID success or retry terminal aut
   assert.match(source, /authentication recovery is required/);
 });
 
+test("Facebook rate limits are classified and use long bounded MQTT cooldowns", () => {
+  const seqSource = fs.readFileSync(path.join(__dirname, "../src/transport/realtime/get-seq-id.ts"), "utf8");
+  const listenerSource = fs.readFileSync(path.join(__dirname, "../src/domains/realtime/listener.ts"), "utf8");
+  assert.match(seqSource, /1675004/);
+  assert.match(seqSource, /code: "RATE_LIMITED"/);
+  assert.match(listenerSource, /errorCode === "RATE_LIMITED"/);
+  assert.match(listenerSource, /baseCooldownMs = 15 \* 60 \* 1000/);
+  assert.match(listenerSource, /maxCooldownMs = 6 \* 60 \* 60 \* 1000/);
+  assert.match(listenerSource, /_rateLimitAttempts/);
+});
+
 async function main() {
   let passed = 0;
   let skipped = 0;
