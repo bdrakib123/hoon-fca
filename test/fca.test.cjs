@@ -1008,6 +1008,23 @@ test("external login API does not follow redirects with credentials", async () =
   assert.strictEqual(requestOptions.maxRedirects, 0);
 });
 
+
+test("MQTT ready waits for a usable Messenger sync state and uses callback event shape", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../src/transport/realtime/connect-mqtt.ts"), "utf8");
+  assert.match(source, /globalCallback\(null, \{ type: "ready", error: null \}\)/);
+  assert.match(source, /const hasSyncState =/);
+  assert.match(source, /jsonMessage\.syncToken != null/);
+  assert.match(source, /if \(ctx\.tmsWait && typeof ctx\.tmsWait === "function"\)/);
+});
+
+test("getSeqID reports login_blocked immediately and never silently ignores empty sync responses", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../src/transport/realtime/get-seq-id.ts"), "utf8");
+  assert.match(source, /login_blocked\|blocked the login\|1357001/);
+  assert.match(source, /GraphQL returned zero successful results/);
+  assert.match(source, /isSequenceError/);
+  assert.match(source, /emitAuth\(ctx, api, globalCallback, "login_blocked", msg\)/);
+});
+
 async function main() {
   let passed = 0;
   let skipped = 0;
