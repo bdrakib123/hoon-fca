@@ -290,8 +290,7 @@ function createListenMqtt(deps: Loose) {
             (
               jsonMessage.syncToken != null ||
               jsonMessage.firstDeltaSeqId != null ||
-              jsonMessage.lastIssuedSeqId != null ||
-              Array.isArray(jsonMessage.deltas)
+              jsonMessage.lastIssuedSeqId != null
             );
 
           if (!hasSyncState) {
