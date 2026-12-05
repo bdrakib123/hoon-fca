@@ -140,6 +140,7 @@ export function createRealtimeListener(deps: RealtimeListenerDeps) {
           logger("mqtt getSeqID done", "info");
           ctx._cycling = false;
           ctx._getSeqInFlight = false;
+          ctx._rateLimitAttempts = 0;
         })
         .catch((error: Loose) => {
           ctx._cycling = false;
@@ -156,6 +157,31 @@ export function createRealtimeListener(deps: RealtimeListenerDeps) {
           // Reconnecting with the same rejected session cannot repair them.
           if (errorCode === "AUTH_ERROR" || errorCode === "LOGIN_BLOCKED") {
             logger("mqtt reconnect paused - authentication recovery is required", "warn");
+            return;
+          }
+
+          // Respect Facebook's rate limit. Use a long, bounded exponential
+          // cooldown instead of hammering GraphQL with the normal reconnect.
+          if (errorCode === "RATE_LIMITED") {
+            ctx._rateLimitAttempts = Math.min((ctx._rateLimitAttempts || 0) + 1, 8);
+            const baseCooldownMs = 15 * 60 * 1000;
+            const maxCooldownMs = 6 * 60 * 60 * 1000;
+            const cooldownMs = Math.min(
+              baseCooldownMs * (2 ** (ctx._rateLimitAttempts - 1)),
+              maxCooldownMs
+            );
+            logger(
+              `mqtt rate limit cooldown ${Math.round(cooldownMs / 60000)} minutes (attempt ${ctx._rateLimitAttempts}/8)`,
+              "warn"
+            );
+            if (ctx.globalOptions.autoReconnect) {
+              ctx._getSeqRetryTimer = setTimeout(() => {
+                ctx._getSeqRetryTimer = null;
+                if (!ctx._ending) {
+                  getSeqIDWrapper();
+                }
+              }, cooldownMs);
+            }
             return;
           }
 
