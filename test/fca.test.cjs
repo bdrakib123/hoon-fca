@@ -1023,6 +1023,17 @@ test("getSeqID reports login_blocked immediately and never silently ignores empt
   assert.match(source, /GraphQL returned zero successful results/);
   assert.match(source, /isSequenceError/);
   assert.match(source, /emitAuth\(ctx, api, globalCallback, "login_blocked", msg\)/);
+  assert.match(source, /summarizeGraphqlFailure\(resData\)/);
+  assert.match(source, /graphqlDiagnostics: diagnostics/);
+  assert.match(source, /throw Object\.assign\(new Error\(msg\)/);
+  assert.match(source, /\[redacted-token\]/);
+});
+
+test("MQTT listener does not report false getSeqID success or retry terminal auth errors", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../src/domains/realtime/listener.ts"), "utf8");
+  assert.match(source, /mqtt getSeqID error \[\$\{errorCode \|\| "UNKNOWN"\}\]/);
+  assert.match(source, /errorCode === "AUTH_ERROR" \|\| errorCode === "LOGIN_BLOCKED"/);
+  assert.match(source, /authentication recovery is required/);
 });
 
 async function main() {
