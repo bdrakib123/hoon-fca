@@ -10,6 +10,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.0.1] - 2026-12-05
+
+### Fixed
+
+- Classify Facebook `login_blocked` responses as terminal authentication failures instead of repeatedly retrying the rejected session.
+- Report empty GraphQL and sync responses explicitly, and retry transient sequence-state failures without silently returning.
+- Emit the MQTT `ready` callback only after a usable Messenger sync state is received.
+
+### Added
+
+- Regression tests for MQTT sync readiness and terminal `login_blocked` handling.
+- `npm run release:check` to build, lint, typecheck, test, and verify the npm package contents with `npm pack --dry-run`.
+
+---
+
 ## [1.0.0] - 2026-11-25
 
 ### Changed

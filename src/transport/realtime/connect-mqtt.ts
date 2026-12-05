@@ -260,7 +260,7 @@ function createListenMqtt(deps: Loose) {
           if (ctx._rTimeout) {
             delete ctx._rTimeout;
           }
-          if (ctx.globalOptions.emitReady) globalCallback({ type: "ready", error: null });
+          if (ctx.globalOptions.emitReady) globalCallback(null, { type: "ready", error: null });
           delete ctx.tmsWait;
         };
       });
@@ -282,13 +282,36 @@ function createListenMqtt(deps: Loose) {
         } else if (jsonMessage.type === "jewel_requests_remove_old") {
           globalCallback(null, { type: "friend_request_cancel", actorFbId: jsonMessage.from.toString(), timestamp: Date.now().toString() });
         } else if (topic === "/t_ms") {
-          if (ctx.tmsWait && typeof ctx.tmsWait == "function") ctx.tmsWait();
-          if (jsonMessage.firstDeltaSeqId && jsonMessage.syncToken) {
+          // A WebSocket/MQTT connection is not ready until Facebook has
+          // acknowledged the Messenger sync queue with a usable /t_ms state.
+          const hasSyncState =
+            jsonMessage &&
+            typeof jsonMessage === "object" &&
+            (
+              jsonMessage.syncToken != null ||
+              jsonMessage.firstDeltaSeqId != null ||
+              jsonMessage.lastIssuedSeqId != null
+            );
+
+          if (!hasSyncState) {
+            logger("mqtt received an incomplete /t_ms response; waiting for sync state", "warn");
+            return;
+          }
+
+          if (jsonMessage.firstDeltaSeqId != null) {
             ctx.lastSeqId = jsonMessage.firstDeltaSeqId;
+          }
+          if (jsonMessage.syncToken != null) {
             ctx.syncToken = jsonMessage.syncToken;
           }
-          if (jsonMessage.lastIssuedSeqId) ctx.lastSeqId = parseInt(jsonMessage.lastIssuedSeqId);
-          for (const dlt of (jsonMessage.deltas || [])) {
+          if (jsonMessage.lastIssuedSeqId != null) {
+            const lastIssuedSeqId = Number.parseInt(String(jsonMessage.lastIssuedSeqId), 10);
+            if (Number.isFinite(lastIssuedSeqId)) ctx.lastSeqId = lastIssuedSeqId;
+          }
+
+          if (ctx.tmsWait && typeof ctx.tmsWait === "function") ctx.tmsWait();
+
+          for (const dlt of (Array.isArray(jsonMessage.deltas) ? jsonMessage.deltas : [])) {
             parseDelta(defaultFuncs, api, ctx, globalCallback, { delta: dlt });
           }
         } else if (topic === "/thread_typing" || topic === "/orca_typing_notifications") {
