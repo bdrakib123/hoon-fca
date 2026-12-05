@@ -11,6 +11,40 @@ const { getType } = formatMod;
 
 type Logger = (text: string, type?: string) => void;
 
+/**
+ * Keep GraphQL diagnostics useful without logging request payloads, cookies,
+ * tokens, or the complete response body.
+ */
+function safeDiagnosticText(value: unknown): string {
+  return String(value ?? "")
+    .replace(/(cookie|authorization|fb_dtsg|lsd|jazoest|access_token|sessionid)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[redacted]")
+    .replace(/EA[A-Za-z0-9]{20,}/g, "[redacted-token]")
+    .slice(0, 240);
+}
+
+function summarizeGraphqlFailure(response: Loose[]): Record<string, Loose> {
+  const last = response[response.length - 1] || {};
+  const operation = response[0]?.o0 || last?.o0 || {};
+  const rawErrors = [
+    ...(Array.isArray(operation.errors) ? operation.errors : []),
+    ...(Array.isArray(last.errors) ? last.errors : []),
+    ...(Array.isArray(last.error_results) ? last.error_results : [])
+  ];
+  const errors = rawErrors.slice(0, 5).map((item: Loose) => ({
+    code: item?.code ?? item?.extensions?.code ?? item?.error_code ?? null,
+    message: safeDiagnosticText(item?.message || item?.description || item?.error || "GraphQL operation failed")
+  }));
+
+  return {
+    resultCount: response.length,
+    successfulResults: last.successful_results ?? null,
+    errorResults: last.error_results ?? null,
+    responseKeys: Object.keys(last).slice(0, 20),
+    operationKeys: Object.keys(operation).slice(0, 20),
+    errors
+  };
+}
+
 interface GetSeqDeps {
   listenMqtt: (defaultFuncs: Loose, api: Loose, ctx: Loose, globalCallback: Loose) => void;
   logger: Logger;
@@ -52,11 +86,21 @@ function createGetSeqID(deps: GetSeqDeps) {
         }
         const lastRes = resData[resData.length - 1];
         if (lastRes && lastRes.successful_results === 0) {
-          const responseText = JSON.stringify(resData).toLowerCase();
-          if (responseText.includes("1357001") || responseText.includes("login_blocked") || responseText.includes("blocked the login")) {
-            throw { error: "login_blocked", message: "Facebook blocked the login", code: "1357001", originalResponse: resData };
+          const diagnostics = summarizeGraphqlFailure(resData);
+          const diagnosticText = JSON.stringify(diagnostics);
+          const normalized = diagnosticText.toLowerCase();
+          if (normalized.includes("1357001") || normalized.includes("login_blocked") || normalized.includes("blocked the login")) {
+            throw {
+              error: "login_blocked",
+              message: "Facebook blocked the login",
+              code: "1357001",
+              graphqlDiagnostics: diagnostics
+            };
           }
-          throw { error: "getSeqID: GraphQL returned zero successful results", code: "SYNC_EMPTY", originalResponse: resData };
+          throw Object.assign(
+            new Error(`getSeqID: GraphQL returned zero successful results; diagnostics=${diagnosticText}`),
+            { code: "SYNC_EMPTY", graphqlDiagnostics: diagnostics }
+          );
         }
 
         const syncSeqId = resData[0]?.o0?.data?.viewer?.message_threads?.sync_sequence_id;
@@ -79,7 +123,8 @@ function createGetSeqID(deps: GetSeqDeps) {
         // refreshing/retrying the same rejected cookies; report it immediately.
         if (/login_blocked|blocked the login|1357001/.test(combined)) {
           logger(`getSeqID: Facebook rejected this session: ${msg}`, "error");
-          return emitAuth(ctx, api, globalCallback, "login_blocked", msg);
+          emitAuth(ctx, api, globalCallback, "login_blocked", msg);
+          throw Object.assign(new Error(msg), { code: "LOGIN_BLOCKED" });
         }
 
         const isAuthError = /not logged in|not_logged_in|401|403|checkpoint/.test(combined);
@@ -124,12 +169,16 @@ function createGetSeqID(deps: GetSeqDeps) {
           );
 
           if (/not logged in|not_logged_in|401|403|checkpoint/i.test(combined)) {
-            return emitAuth(ctx, api, globalCallback, "not_logged_in", msg);
+            emitAuth(ctx, api, globalCallback, "not_logged_in", msg);
+            throw Object.assign(new Error(msg), { code: "AUTH_ERROR" });
           }
         }
 
         logger(`getSeqID error: ${msg}`, "error");
-        return emitAuth(ctx, api, globalCallback, "auth_error", msg);
+        emitAuth(ctx, api, globalCallback, "auth_error", msg);
+        throw Object.assign(new Error(msg), {
+          code: isSequenceError ? "SYNC_EMPTY" : "SYNC_ERROR"
+        });
       });
   };
 }
