@@ -9416,9 +9416,9 @@ function createRealtimeListener(deps) {
         av: ctx.globalOptions.pageID,
         queries: JSON.stringify({
           o0: {
-            doc_id: "3336396659757871",
+            doc_id: "1349387578499440",
             query_params: {
-              limit: 1,
+              limit: 0,
               before: null,
               tags: ["INBOX"],
               includeDeliveryReceipts: false,
