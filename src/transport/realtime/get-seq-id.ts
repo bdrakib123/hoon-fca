@@ -17,7 +17,7 @@ type Logger = (text: string, type?: string) => void;
  */
 function safeDiagnosticText(value: unknown): string {
   return String(value ?? "")
-    .replace(/(cookie|authorization|fb_dtsg|lsd|jazoest|access_token|sessionid)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[redacted]")
+    .replace(/(cookie|authorization|fb_dtsg|lsd|jazoest|access_token|sessionid)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
     .replace(/EA[A-Za-z0-9]{20,}/g, "[redacted-token]")
     .slice(0, 240);
 }
@@ -32,7 +32,7 @@ function summarizeGraphqlFailure(response: Loose[]): Record<string, Loose> {
   ];
   const errors = rawErrors.slice(0, 5).map((item: Loose) => ({
     code: item?.code ?? item?.extensions?.code ?? item?.error_code ?? null,
-    message: safeDiagnosticText(item?.message || item?.description || item?.error || "GraphQL operation failed")
+    message: safeDiagnosticText((typeof item === "string" ? item : item?.message || item?.description || item?.error) || "GraphQL operation failed")
   }));
 
   return {
