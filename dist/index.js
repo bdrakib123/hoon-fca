@@ -5405,7 +5405,7 @@ var init_package = __esm({
   "package.json"() {
     package_default = {
       name: "@cexi/hoonfca",
-      version: "1.0.3",
+      version: "1.0.5",
       description: "Unofficial Facebook Chat API for Node.js - Interact with Facebook Messenger programmatically",
       main: "dist/cjs.cjs",
       types: "dist/index.d.ts",
@@ -9433,12 +9433,40 @@ function createRealtimeListener(deps) {
         logger("mqtt getSeqID done", "info");
         ctx._cycling = false;
         ctx._getSeqInFlight = false;
+        ctx._rateLimitAttempts = 0;
       }).catch((error) => {
         ctx._cycling = false;
         ctx._getSeqInFlight = false;
         const message = error && error.message ? error.message : String(error || "Unknown error");
-        logger(`mqtt getSeqID error: ${message}`, "error");
+        const errorCode = String(error && error.code || "").toUpperCase();
+        logger(`mqtt getSeqID error [${errorCode || "UNKNOWN"}]: ${message}`, "error");
         if (ctx._ending) {
+          return;
+        }
+        if (errorCode === "AUTH_ERROR" || errorCode === "LOGIN_BLOCKED") {
+          logger("mqtt reconnect paused - authentication recovery is required", "warn");
+          return;
+        }
+        if (errorCode === "RATE_LIMITED") {
+          ctx._rateLimitAttempts = Math.min((ctx._rateLimitAttempts || 0) + 1, 8);
+          const baseCooldownMs = 15 * 60 * 1e3;
+          const maxCooldownMs = 6 * 60 * 60 * 1e3;
+          const cooldownMs = Math.min(
+            baseCooldownMs * 2 ** (ctx._rateLimitAttempts - 1),
+            maxCooldownMs
+          );
+          logger(
+            `mqtt rate limit cooldown ${Math.round(cooldownMs / 6e4)} minutes (attempt ${ctx._rateLimitAttempts}/8)`,
+            "warn"
+          );
+          if (ctx.globalOptions.autoReconnect) {
+            ctx._getSeqRetryTimer = setTimeout(() => {
+              ctx._getSeqRetryTimer = null;
+              if (!ctx._ending) {
+                getSeqIDWrapper();
+              }
+            }, cooldownMs);
+          }
           return;
         }
         if (ctx.globalOptions.autoReconnect) {
@@ -13514,6 +13542,30 @@ var require_parse_delta = __commonJS({
 });
 
 // src/transport/realtime/get-seq-id.ts
+function safeDiagnosticText(value) {
+  return String(value ?? "").replace(/(cookie|authorization|fb_dtsg|lsd|jazoest|access_token|sessionid)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]").replace(/EA[A-Za-z0-9]{20,}/g, "[redacted-token]").slice(0, 240);
+}
+function summarizeGraphqlFailure(response) {
+  const last = response[response.length - 1] || {};
+  const operation = response[0]?.o0 || last?.o0 || {};
+  const rawErrors = [
+    ...Array.isArray(operation.errors) ? operation.errors : [],
+    ...Array.isArray(last.errors) ? last.errors : [],
+    ...Array.isArray(last.error_results) ? last.error_results : []
+  ];
+  const errors = rawErrors.slice(0, 5).map((item) => ({
+    code: item?.code ?? item?.extensions?.code ?? item?.error_code ?? null,
+    message: safeDiagnosticText((typeof item === "string" ? item : item?.message || item?.description || item?.error) || "GraphQL operation failed")
+  }));
+  return {
+    resultCount: response.length,
+    successfulResults: last.successful_results ?? null,
+    errorResults: last.error_results ?? null,
+    responseKeys: Object.keys(last).slice(0, 20),
+    operationKeys: Object.keys(operation).slice(0, 20),
+    errors
+  };
+}
 function createGetSeqID(deps) {
   const { listenMqtt: listenMqtt2, logger, emitAuth } = deps;
   return function getSeqID(defaultFuncs, api, ctx, globalCallback, form, retryCount = 0) {
@@ -13534,11 +13586,27 @@ function createGetSeqID(deps) {
       }
       const lastRes = resData[resData.length - 1];
       if (lastRes && lastRes.successful_results === 0) {
-        const responseText = JSON.stringify(resData).toLowerCase();
-        if (responseText.includes("1357001") || responseText.includes("login_blocked") || responseText.includes("blocked the login")) {
-          throw { error: "login_blocked", message: "Facebook blocked the login", code: "1357001", originalResponse: resData };
+        const diagnostics = summarizeGraphqlFailure(resData);
+        const diagnosticText = JSON.stringify(diagnostics);
+        const normalized = diagnosticText.toLowerCase();
+        if (normalized.includes("1675004") || normalized.includes("rate limit exceeded")) {
+          throw Object.assign(
+            new Error(`getSeqID: Facebook rate limit exceeded; diagnostics=${diagnosticText}`),
+            { code: "RATE_LIMITED", graphqlDiagnostics: diagnostics }
+          );
         }
-        throw { error: "getSeqID: GraphQL returned zero successful results", code: "SYNC_EMPTY", originalResponse: resData };
+        if (normalized.includes("1357001") || normalized.includes("login_blocked") || normalized.includes("blocked the login")) {
+          throw {
+            error: "login_blocked",
+            message: "Facebook blocked the login",
+            code: "1357001",
+            graphqlDiagnostics: diagnostics
+          };
+        }
+        throw Object.assign(
+          new Error(`getSeqID: GraphQL returned zero successful results; diagnostics=${diagnosticText}`),
+          { code: "SYNC_EMPTY", graphqlDiagnostics: diagnostics }
+        );
       }
       const syncSeqId = resData[0]?.o0?.data?.viewer?.message_threads?.sync_sequence_id;
       if (syncSeqId) {
@@ -13554,9 +13622,18 @@ function createGetSeqID(deps) {
       const errorMessage = String(err && err.message || "");
       const msg = [errorCode, errorMessage].filter(Boolean).join(": ") + detail || String(err || "");
       const combined = `${errorCode} ${errorMessage} ${msg}`.toLowerCase();
+      if (/1675004|rate limit exceeded|rate_limited/.test(combined)) {
+        const diagnostic = err && err.graphqlDiagnostics ? ` diagnostics=${JSON.stringify(err.graphqlDiagnostics)}` : "";
+        logger("getSeqID: Facebook rate limit detected; handing cooldown to MQTT listener", "warn");
+        throw Object.assign(
+          new Error(`Facebook rate limit exceeded (1675004).${diagnostic}`),
+          { code: "RATE_LIMITED", graphqlDiagnostics: err && err.graphqlDiagnostics }
+        );
+      }
       if (/login_blocked|blocked the login|1357001/.test(combined)) {
         logger(`getSeqID: Facebook rejected this session: ${msg}`, "error");
-        return emitAuth(ctx, api, globalCallback, "login_blocked", msg);
+        emitAuth(ctx, api, globalCallback, "login_blocked", msg);
+        throw Object.assign(new Error(msg), { code: "LOGIN_BLOCKED" });
       }
       const isAuthError = /not logged in|not_logged_in|401|403|checkpoint/.test(combined);
       const isSequenceError = /no sync_sequence_id|sync_empty|sync_response|zero successful results|empty graphql response/.test(combined);
@@ -13586,11 +13663,15 @@ function createGetSeqID(deps) {
           "error"
         );
         if (/not logged in|not_logged_in|401|403|checkpoint/i.test(combined)) {
-          return emitAuth(ctx, api, globalCallback, "not_logged_in", msg);
+          emitAuth(ctx, api, globalCallback, "not_logged_in", msg);
+          throw Object.assign(new Error(msg), { code: "AUTH_ERROR" });
         }
       }
       logger(`getSeqID error: ${msg}`, "error");
-      return emitAuth(ctx, api, globalCallback, "auth_error", msg);
+      emitAuth(ctx, api, globalCallback, "auth_error", msg);
+      throw Object.assign(new Error(msg), {
+        code: isSequenceError ? "SYNC_EMPTY" : "SYNC_ERROR"
+      });
     });
   };
 }
