@@ -89,6 +89,12 @@ function createGetSeqID(deps: GetSeqDeps) {
           const diagnostics = summarizeGraphqlFailure(resData);
           const diagnosticText = JSON.stringify(diagnostics);
           const normalized = diagnosticText.toLowerCase();
+          if (normalized.includes("1675004") || normalized.includes("rate limit exceeded")) {
+            throw Object.assign(
+              new Error(`getSeqID: Facebook rate limit exceeded; diagnostics=${diagnosticText}`),
+              { code: "RATE_LIMITED", graphqlDiagnostics: diagnostics }
+            );
+          }
           if (normalized.includes("1357001") || normalized.includes("login_blocked") || normalized.includes("blocked the login")) {
             throw {
               error: "login_blocked",
@@ -118,6 +124,19 @@ function createGetSeqID(deps: GetSeqDeps) {
         const errorMessage = String(err && err.message || "");
         const msg = [errorCode, errorMessage].filter(Boolean).join(": ") + detail || String(err || "");
         const combined = `${errorCode} ${errorMessage} ${msg}`.toLowerCase();
+
+        // Facebook rate limits are not authentication failures. Never retry
+        // the same GraphQL operation in the short sync-state retry loop.
+        if (/1675004|rate limit exceeded|rate_limited/.test(combined)) {
+          const diagnostic = err && err.graphqlDiagnostics
+            ? ` diagnostics=${JSON.stringify(err.graphqlDiagnostics)}`
+            : "";
+          logger("getSeqID: Facebook rate limit detected; handing cooldown to MQTT listener", "warn");
+          throw Object.assign(
+            new Error(`Facebook rate limit exceeded (1675004).${diagnostic}`),
+            { code: "RATE_LIMITED", graphqlDiagnostics: err && err.graphqlDiagnostics }
+          );
+        }
 
         // A Facebook login block is terminal for this session. Do not keep
         // refreshing/retrying the same rejected cookies; report it immediately.
