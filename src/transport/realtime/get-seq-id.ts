@@ -49,9 +49,17 @@ function createGetSeqID(deps: GetSeqDeps) {
 
           throw { error: "Not logged in", originalResponse: resData };
         }
-        if (!Array.isArray(resData) || !resData.length) return;
+        if (!Array.isArray(resData) || !resData.length) {
+          throw { error: "getSeqID: empty GraphQL response", code: "SYNC_EMPTY" };
+        }
         const lastRes = resData[resData.length - 1];
-        if (lastRes && lastRes.successful_results === 0) return;
+        if (lastRes && lastRes.successful_results === 0) {
+          const responseText = JSON.stringify(resData).toLowerCase();
+          if (responseText.includes("1357001") || responseText.includes("login_blocked") || responseText.includes("blocked the login")) {
+            throw { error: "login_blocked", message: "Facebook blocked the login", code: "1357001", originalResponse: resData };
+          }
+          throw { error: "getSeqID: GraphQL returned zero successful results", code: "SYNC_EMPTY", originalResponse: resData };
+        }
 
         const syncSeqId = resData[0]?.o0?.data?.viewer?.message_threads?.sync_sequence_id;
         if (syncSeqId) {
@@ -64,9 +72,19 @@ function createGetSeqID(deps: GetSeqDeps) {
       })
       .catch(async (err: Loose) => {
         const detail = err && err.detail && err.detail.message ? ` | detail=${err.detail.message}` : "";
-        const msg = ((err && err.error) || (err && err.message) || String(err || "")) + detail;
+        const errorCode = String(err && (err.error || err.code) || "").toLowerCase();
+        const errorMessage = String(err && err.message || "");
+        const msg = [errorCode, errorMessage].filter(Boolean).join(": ") + detail || String(err || "");
+        const combined = `${errorCode} ${errorMessage} ${msg}`.toLowerCase();
 
-        const isAuthError = /Not logged in|no sync_sequence_id found|blocked the login|401|403/i.test(msg);
+        // A Facebook login block is terminal for this session. Do not keep
+        // refreshing/retrying the same rejected cookies; report it immediately.
+        if (/login_blocked|blocked the login|1357001/.test(combined)) {
+          logger(`getSeqID: Facebook rejected this session: ${msg}`, "error");
+          return emitAuth(ctx, api, globalCallback, "login_blocked", msg);
+        }
+
+        const isAuthError = /not logged in|not_logged_in|401|403|checkpoint/.test(combined);
         if (isAuthError) {
           if (retryCount < MAX_RETRIES) {
             const delay = RETRY_DELAY * (retryCount + 1);
@@ -98,10 +116,7 @@ function createGetSeqID(deps: GetSeqDeps) {
             "error"
           );
 
-          if (/blocked/i.test(msg)) {
-            return emitAuth(ctx, api, globalCallback, "login_blocked", msg);
-          }
-          if (/Not logged in/i.test(msg)) {
+          if (/not logged in|not_logged_in|401|403|checkpoint/i.test(combined)) {
             return emitAuth(ctx, api, globalCallback, "not_logged_in", msg);
           }
         }
