@@ -146,10 +146,19 @@ export function createRealtimeListener(deps: RealtimeListenerDeps) {
           ctx._getSeqInFlight = false;
 
           const message = error && error.message ? error.message : String(error || "Unknown error");
-          logger(`mqtt getSeqID error: ${message}`, "error");
+          const errorCode = String(error && error.code || "").toUpperCase();
+          logger(`mqtt getSeqID error [${errorCode || "UNKNOWN"}]: ${message}`, "error");
           if (ctx._ending) {
             return;
           }
+
+          // Authentication failures are handed to the owning bot runtime.
+          // Reconnecting with the same rejected session cannot repair them.
+          if (errorCode === "AUTH_ERROR" || errorCode === "LOGIN_BLOCKED") {
+            logger("mqtt reconnect paused - authentication recovery is required", "warn");
+            return;
+          }
+
           if (ctx.globalOptions.autoReconnect) {
             const delay = conf.reconnectDelayMs + Math.floor(Math.random() * 400);
             logger(`mqtt getSeqID will retry in ~${delay}ms`, "warn");
