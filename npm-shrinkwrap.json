@@ -1,12 +1,12 @@
 {
   "name": "@cexi/hoonfca",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@cexi/hoonfca",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "license": "Apache-2.0",
       "dependencies": {
         "axios": "^1.13.5",
@@ -1330,7 +1330,7 @@
       "license": "MIT"
     },
     "node_modules/boolbase": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/boolbase/-/boolbase-1.0.0.tgz",
       "integrity": "sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==",
       "license": "ISC"
@@ -1738,7 +1738,7 @@
       "license": "MIT"
     },
     "node_modules/delayed-stream": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz",
       "integrity": "sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ==",
       "license": "MIT",
@@ -2236,7 +2236,7 @@
       }
     },
     "node_modules/file-uri-to-path": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/file-uri-to-path/-/file-uri-to-path-1.0.0.tgz",
       "integrity": "sha512-0Zt+s3L7Vf1biwWZ29aARiVYLx7iMGnEUl9x33fbB/j3jR81u/O2LbqK+Bm1CDSNDKVtJ/YjwY7TUd5SkeLQLw==",
       "license": "MIT"
@@ -2329,13 +2329,13 @@
       }
     },
     "node_modules/fs-constants": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/fs-constants/-/fs-constants-1.0.0.tgz",
       "integrity": "sha512-y6OAwoSIf7FyjMIv94u+b5rdheZEjzR63GTyZJm5qh4Bi+2YgwLCcI/fPFZkL5PSixOt6ZNKm+w+Hfp/Bciwow==",
       "license": "MIT"
     },
     "node_modules/fs.realpath": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/fs.realpath/-/fs.realpath-1.0.0.tgz",
       "integrity": "sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==",
       "license": "ISC"
@@ -4514,7 +4514,7 @@
       "license": "MIT"
     },
     "node_modules/totp-generator": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/totp-generator/-/totp-generator-1.0.0.tgz",
       "integrity": "sha512-Iu/1Lk60/MH8FE+5cDWPiGbwKK1hxzSq+KT9oSqhZ1BEczGIKGcN50bP0WMLiIZKRg7t29iWLxw6f81TICQdoA==",
       "license": "MIT",
