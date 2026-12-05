@@ -38,16 +38,14 @@ function createGetSeqID(deps: GetSeqDeps) {
       .then(parseAndCheckLogin(ctx, defaultFuncs))
       .then(async (resData: Loose) => {
         if (getType(resData) !== "Array") {
-          logger(`getSeqID: Unexpected response type: ${getType(resData)}, value: ${JSON.stringify(resData).substring(0, 200)}`, "warn");
+          logger(`getSeqID: Unexpected GraphQL response type: ${getType(resData)}`, "warn");
 
-          if (resData && typeof resData === "object") {
-            const errorMsg = resData.error || resData.message || "";
-            if (/Not logged in|login|blocked|401|403|checkpoint/i.test(errorMsg)) {
-              throw { error: "Not logged in", originalResponse: resData };
-            }
+          const responseText = JSON.stringify(resData || {}).toLowerCase();
+          if (/not logged in|login|blocked|401|403|checkpoint|1357001/.test(responseText)) {
+            throw { error: "Not logged in", originalResponse: resData };
           }
 
-          throw { error: "Not logged in", originalResponse: resData };
+          throw { error: "getSeqID: unexpected GraphQL response", code: "SYNC_RESPONSE", originalResponse: resData };
         }
         if (!Array.isArray(resData) || !resData.length) {
           throw { error: "getSeqID: empty GraphQL response", code: "SYNC_EMPTY" };
@@ -85,6 +83,15 @@ function createGetSeqID(deps: GetSeqDeps) {
         }
 
         const isAuthError = /not logged in|not_logged_in|401|403|checkpoint/.test(combined);
+        const isSequenceError = /no sync_sequence_id|sync_empty|sync_response|zero successful results|empty graphql response/.test(combined);
+
+        if (isSequenceError && retryCount < MAX_RETRIES) {
+          const delay = RETRY_DELAY * (retryCount + 1);
+          logger(`getSeqID: sync-state retry ${retryCount + 1}/${MAX_RETRIES} after ${delay}ms`, "warn");
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          return getSeqID(defaultFuncs, api, ctx, globalCallback, form, retryCount + 1);
+        }
+
         if (isAuthError) {
           if (retryCount < MAX_RETRIES) {
             const delay = RETRY_DELAY * (retryCount + 1);
